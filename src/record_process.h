@@ -143,7 +143,6 @@ private:
 
     QString savePath;
     QString saveBaseName;
-    QString saveTempDir;
     QString saveDir;
     QString saveAreaName;
     QString displayNumber;

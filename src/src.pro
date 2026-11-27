@@ -269,6 +269,7 @@ HEADERS += main_window.h \
     media/matroskamuxer.h \
     media/aacencoder.h \
     media/pulseaudiocapture.h \
+    media/recordingpath.h \
     media/x11screenframegrabber.h \
     protocols/ext-image-copy-capture/qwayland-ext-image-copy-capture-v1.h \
     protocols/ext-image-copy-capture/wayland-ext-image-copy-capture-v1-client-protocol.h \

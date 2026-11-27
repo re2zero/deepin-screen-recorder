@@ -1,6 +1,7 @@
 #include "framepumpworker.h"
 
 #include "../media/gifrecorder.h"
+#include "../media/recordingpath.h"
 #include "../media/ucodecrecorder.h"
 #include "../utils/log.h"
 
@@ -12,11 +13,13 @@
 namespace {
 
 // GIF 无帧间预测，30fps 全帧写入会让文件体积失控；与旧录制链路保持一致，
-// 最高按 12fps 采样，MP4/MKV 仍使用用户选择的帧率。
+// 最高按 12fps 采样，MP4/MKV 仍使用用户选择的帧率。录制中间文件以 .rec
+// 结尾（<保存目录>/<文件名>.<ext>.rec），先去掉再判断容器格式。
 int effectiveFrameRate(int frameRate, const QString &path)
 {
     const int fps = qMax(1, frameRate);
-    return path.endsWith(QStringLiteral(".gif"), Qt::CaseInsensitive)
+    return recordingFormatPath(path).endsWith(QStringLiteral(".gif"),
+                                              Qt::CaseInsensitive)
             ? qMin(fps, 12) : fps;
 }
 
@@ -84,7 +87,8 @@ void FramePumpWorker::start(int width, int height, int stride)
     }
     m_cropRect = crop;
 
-    if (m_outputPath.endsWith(QStringLiteral(".gif"), Qt::CaseInsensitive))
+    if (recordingFormatPath(m_outputPath).endsWith(QStringLiteral(".gif"),
+                                                   Qt::CaseInsensitive))
         m_recorder = std::make_unique<GifRecorder>();
     else
         m_recorder = std::make_unique<UcodecRecorder>();

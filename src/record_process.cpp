@@ -105,8 +105,6 @@ RecordProcess::RecordProcess(QObject *parent) : QObject(parent)
     m_settings = ConfigSettings::instance();
     qCDebug(dsrApp) << "ConfigSettings instance obtained.";
 
-    saveTempDir = QStandardPaths::standardLocations(QStandardPaths::TempLocation).first();
-    qCDebug(dsrApp) << "Temporary save directory:" << saveTempDir;
     displayNumber = QString(std::getenv("DISPLAY"));
     qCDebug(dsrApp) << "Display number:" << displayNumber;
 
@@ -137,13 +135,21 @@ void RecordProcess::setRecordInfo(const QRect &recordRect, const QString &filena
 //录屏结束后弹出通知
 void RecordProcess::onRecordFinish()
 {
-    qCDebug(dsrApp) << "Record finish callback: moving file to save directory.";
-    // Move file to save directory.
-    QString newSavePath = QDir(saveDir).filePath(saveBaseName);
-    QFile::remove(newSavePath);
-    if (!QFile::rename(savePath, newSavePath)) {
-        qCWarning(dsrApp) << "Failed to move recording from" << savePath << "to" << newSavePath;
+    qCDebug(dsrApp) << "Record finish callback: finalizing recording file.";
+    // 录制先写入同目录的 <文件名>.<ext>.rec，停止后原子重命名为最终文件。
+    // 同目录 rename 不跨文件系统，不会像 /tmp -> 保存目录那样静默失败。
+    const QString finalPath = QDir(saveDir).filePath(saveBaseName);
+    QString newSavePath = finalPath;
+    if (!QFileInfo::exists(savePath)) {
+        qCWarning(dsrApp) << "Recording file is missing, nothing to finalize:" << savePath;
         newSavePath = savePath;
+    } else {
+        QFile::remove(finalPath);
+        if (!QFile::rename(savePath, finalPath)) {
+            qCWarning(dsrApp) << "Failed to rename recording from" << savePath
+                              << "to" << finalPath;
+            newSavePath = savePath;
+        }
     }
     exitRecord(newSavePath);
 }
@@ -226,7 +232,7 @@ void RecordProcess::stopX11Recording()
     m_x11Worker = nullptr;
 }
 
-//初始化录制输出路径（mp4/mkv/gif）
+//初始化录制输出路径（保存目录下的 <文件名>.<ext>.rec，停止后重命名）
 void RecordProcess::initProcess()
 {
     QString date = QDateTime::currentDateTime().toString("yyyyMMddhhmmss");
@@ -245,8 +251,17 @@ void RecordProcess::initProcess()
             saveBaseName = QString("%1_%2_%3.%4").arg(tr("Record")).arg(saveAreaName).arg(date).arg(fileExtension);
         }
     }
-    savePath = QDir(saveTempDir).filePath(saveBaseName);
-    // Remove same cache file first.
+
+    // 直接写保存目录，避免 /tmp（多为 tmpfs）占用等量内存；中间文件带 .rec
+    // 后缀，正常停止后由 onRecordFinish() 重命名为 saveBaseName。即使异常
+    // 中断，文件也留在用户可见的保存目录里。
+    QString outputDir = saveDir;
+    if (outputDir.isEmpty()) {
+        outputDir = QStandardPaths::standardLocations(QStandardPaths::TempLocation).first();
+        qCWarning(dsrApp) << "Record save directory is empty, falling back to:" << outputDir;
+    }
+    savePath = QDir(outputDir).filePath(saveBaseName + QStringLiteral(".rec"));
+    // Remove same intermediate file first (interrupted earlier run).
     QFile::remove(savePath);
 }
 
@@ -553,7 +568,7 @@ void RecordProcess::exitRecord(QString newSavePath)
         notification.callWithArgumentList(QDBus::AutoDetect, "Notify", arg);
         qCInfo(dsrApp) << __LINE__ << __func__ << "已弹出通知消息";
     }
-    // GIF 直接由 GifRecorder 写入目标文件，不再有中间转码文件需要清理。
+    // 录制中间文件已在 onRecordFinish() 重命名为最终文件，退出前无需再清理转换产物。
     m_recordingFlag = false;
     
     if (Utils::isSysHighVersion1040() == true) {

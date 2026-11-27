@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <QDir>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include "stub.h"
@@ -35,7 +36,6 @@ ACCESS_PRIVATE_FUN(RecordProcess, void(), initProcess);
 ACCESS_PRIVATE_FIELD(RecordProcess, QString, savePath);
 ACCESS_PRIVATE_FIELD(RecordProcess, QString, saveBaseName);
 ACCESS_PRIVATE_FIELD(RecordProcess, QString, saveDir);
-ACCESS_PRIVATE_FIELD(RecordProcess, QString, saveTempDir);
 ACCESS_PRIVATE_FIELD(RecordProcess, QString, saveAreaName);
 ACCESS_PRIVATE_FIELD(RecordProcess, int, m_recordType);
 ACCESS_PRIVATE_FIELD(RecordProcess, bool, m_isFullScreenRecord);
@@ -134,39 +134,91 @@ TEST_F(RecordProcessCovTest, save2ClipboardPopulatesMime)
 
 TEST_F(RecordProcessCovTest, initProcessEmptyAreaNameMp4)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    access_private_field::RecordProcesssaveDir(*m_p) = dir.path();
     access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMP4);
     access_private_field::RecordProcesssaveAreaName(*m_p) = QString();
     access_private_field::RecordProcessm_isFullScreenRecord(*m_p) = false;
     EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
     QString base = access_private_field::RecordProcesssaveBaseName(*m_p);
     EXPECT_TRUE(base.endsWith(QStringLiteral(".mp4")));
+    // 中间文件直接落在保存目录：<保存目录>/<文件名>.mp4.rec
+    const QString path = access_private_field::RecordProcesssavePath(*m_p);
+    EXPECT_EQ(QDir(dir.path()).filePath(base + QStringLiteral(".rec")), path);
 }
 
 TEST_F(RecordProcessCovTest, initProcessEmptyAreaNameMkv)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    access_private_field::RecordProcesssaveDir(*m_p) = dir.path();
     access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMKV);
     access_private_field::RecordProcesssaveAreaName(*m_p) = QString();
     EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
     QString base = access_private_field::RecordProcesssaveBaseName(*m_p);
     EXPECT_TRUE(base.endsWith(QStringLiteral(".mkv")));
+    const QString path = access_private_field::RecordProcesssavePath(*m_p);
+    EXPECT_TRUE(path.endsWith(QStringLiteral(".mkv.rec")));
+    EXPECT_TRUE(path.startsWith(dir.path()));
 }
 
 TEST_F(RecordProcessCovTest, initProcessFullScreenWithName)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    access_private_field::RecordProcesssaveDir(*m_p) = dir.path();
     access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMP4);
     access_private_field::RecordProcesssaveAreaName(*m_p) = QStringLiteral("myclip");
     access_private_field::RecordProcessm_isFullScreenRecord(*m_p) = true;
     EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
     QString base = access_private_field::RecordProcesssaveBaseName(*m_p);
     EXPECT_TRUE(base.startsWith(QStringLiteral("myclip")));
+    EXPECT_EQ(QDir(dir.path()).filePath(QStringLiteral("myclip.mp4.rec")),
+              access_private_field::RecordProcesssavePath(*m_p));
 }
 
 TEST_F(RecordProcessCovTest, initProcessRegionWithName)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    access_private_field::RecordProcesssaveDir(*m_p) = dir.path();
     access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMP4);
     access_private_field::RecordProcesssaveAreaName(*m_p) = QStringLiteral("region1");
     access_private_field::RecordProcessm_isFullScreenRecord(*m_p) = false;
     EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
     QString base = access_private_field::RecordProcesssaveBaseName(*m_p);
     EXPECT_TRUE(base.contains(QStringLiteral("region1")));
+    const QString path = access_private_field::RecordProcesssavePath(*m_p);
+    EXPECT_TRUE(path.startsWith(dir.path()));
+    EXPECT_TRUE(path.endsWith(QStringLiteral(".mp4.rec")));
+}
+
+// 保存目录为空时仍要落到一个可写目录，不能生成相对路径。
+TEST_F(RecordProcessCovTest, initProcessEmptySaveDirFallsBackToTempDir)
+{
+    access_private_field::RecordProcesssaveDir(*m_p) = QString();
+    access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMP4);
+    access_private_field::RecordProcesssaveAreaName(*m_p) = QString();
+    EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
+    const QString path = access_private_field::RecordProcesssavePath(*m_p);
+    EXPECT_TRUE(QFileInfo(path).isAbsolute());
+    EXPECT_TRUE(path.endsWith(QStringLiteral(".mp4.rec")));
+}
+
+// 遗留的同名中间文件（上次异常中断）在开始新录制前清掉。
+TEST_F(RecordProcessCovTest, initProcessRemovesStaleRecFile)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    access_private_field::RecordProcesssaveDir(*m_p) = dir.path();
+    access_private_field::RecordProcessm_recordType(*m_p) = static_cast<int>(Utils::kMP4);
+    access_private_field::RecordProcesssaveAreaName(*m_p) = QStringLiteral("myclip");
+    access_private_field::RecordProcessm_isFullScreenRecord(*m_p) = true;
+    QFile stale(QDir(dir.path()).filePath(QStringLiteral("myclip.mp4.rec")));
+    ASSERT_TRUE(stale.open(QIODevice::WriteOnly));
+    stale.write("stale");
+    stale.close();
+    EXPECT_NO_FATAL_FAILURE(call_private_fun::RecordProcessinitProcess(*m_p));
+    EXPECT_FALSE(QFileInfo::exists(stale.fileName()));
 }

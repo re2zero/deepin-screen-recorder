@@ -3591,7 +3591,8 @@ private slots:
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString outputPath = directory.filePath(QStringLiteral("pump.mp4"));
+        // 生产路径：保存目录下的 <文件名>.<ext>.rec 中间文件。
+        const QString outputPath = directory.filePath(QStringLiteral("pump.mp4.rec"));
 
         LatestFrameStore store;
         auto frame = std::make_shared<CaptureFrameSnapshot>();
@@ -3617,13 +3618,17 @@ private slots:
         QVERIFY(worker.outputFrames() >= 1);
         QVERIFY(QFileInfo(outputPath).exists());
         QVERIFY(QFileInfo(outputPath).size() > 0);
+        QFile file(outputPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        // .rec 后缀不能影响容器选择：仍是 MP4（ftyp box）。
+        QCOMPARE(file.read(8).mid(4, 4), QByteArrayLiteral("ftyp"));
     }
 
     void framePumpWritesMatroska()
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString outputPath = directory.filePath(QStringLiteral("pump.mkv"));
+        const QString outputPath = directory.filePath(QStringLiteral("pump.mkv.rec"));
 
         LatestFrameStore store;
         auto frame = std::make_shared<CaptureFrameSnapshot>();
@@ -3654,7 +3659,7 @@ private slots:
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString outputPath = directory.filePath(QStringLiteral("pump.gif"));
+        const QString outputPath = directory.filePath(QStringLiteral("pump.gif.rec"));
 
         LatestFrameStore store;
         auto frame = std::make_shared<CaptureFrameSnapshot>();

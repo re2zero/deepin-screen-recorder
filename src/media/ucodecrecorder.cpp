@@ -9,6 +9,7 @@
 #include "matroskamuxer.h"
 #include "mp4muxer.h"
 #include "pulseaudiocapture.h"
+#include "recordingpath.h"
 
 #include "../utils/log.h"
 
@@ -89,7 +90,10 @@ bool UcodecRecorder::start(const QString &outputPath, int width, int height, int
 
     setupAudio(audio, nullptr);
 
-    const bool matroska = outputPath.endsWith(QStringLiteral(".mkv"), Qt::CaseInsensitive);
+    // 中间文件名为 <文件名>.<ext>.rec，先去掉 .rec 再按容器扩展名选择封装器。
+    const bool matroska = recordingFormatPath(outputPath)
+                                  .endsWith(QStringLiteral(".mkv"),
+                                            Qt::CaseInsensitive);
     if (matroska)
         m_muxer = std::make_unique<MatroskaMuxer>();
     else
